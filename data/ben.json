@@ -1,8 +1,8 @@
 {
  "runner": "Ben",
- "fetched_at": null,
+ "fetched_at": "2026-12-08T23:26:47+00:00",
  "runs": [],
  "skipped": 0,
- "last_error": "no key: environment variable GARMIN_KEY_BEN is not set",
- "error_since": "2026-12-08T23:21:32+00:00"
+ "last_error": null,
+ "error_since": null
 }
