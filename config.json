@@ -1,0 +1,25 @@
+{
+  "title": "Winter Run-Off",
+  "timezone": "Europe/London",
+  "start": "2026-12-14",
+  "end": "2027-01-01",
+
+  "metres_climb_per_bonus_km": 100,
+  "metres_descent_per_bonus_km": null,
+  "min_distance_km": 1.0,
+  "flag_above_climb_m_per_km": 150,
+
+  "count_types": [
+    "running",
+    "street_running",
+    "trail_running",
+    "track_running",
+    "ultra_run"
+  ],
+
+  "runners": [
+    {"name": "Ben", "secret": "GARMIN_KEY_BEN"},
+    {"name": "Friend A", "secret": "GARMIN_KEY_A"},
+    {"name": "Friend B", "secret": "GARMIN_KEY_B"}
+  ]
+}

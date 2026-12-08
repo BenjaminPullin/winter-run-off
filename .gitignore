@@ -1,0 +1,8 @@
+# Raw Garmin responses can hold GPS start points: never commit them
+samples/
+site/
+__pycache__/
+.pytest_cache/
+.venv/
+.env
+*.key
