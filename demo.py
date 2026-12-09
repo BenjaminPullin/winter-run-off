@@ -59,7 +59,15 @@ def main():
         for i, r in enumerate(cfg.runners):
             os.environ.setdefault(r.secret, "demo")
             items = fake_runs(i + 1, cfg, 9, **profiles[i % 3])
+            if i == 0 and items:  # an implausible climb, to show the "Waiting for a check" box
+                items.append(dict(items[-1], activityId=999_999, elevationGain=items[-1]["distance"] * 0.2))
             sync_runner(r, cfg, make_source=lambda k, d, it=items: FakeGarmin(it), data_dir=data, now=now)
+        # a run added by hand, to show how notes look
+        (data / "manual_runs.csv").write_text(
+            "runner,date,time,distance_km,ascent_m,note\n"
+            f"{cfg.runners[-1].name},{cfg.start + timedelta(days=3)},07:30,6.4,85,watch died\n",
+            "utf-8",
+        )
         verdicts, table, status = render.collect(cfg, data_dir=data, root=Path(tmp))
     render.SITE_DIR.mkdir(exist_ok=True)
     out = render.SITE_DIR / "index.html"

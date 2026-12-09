@@ -6,3 +6,5 @@ __pycache__/
 .venv/
 .env
 *.key
+# Half-written data file left by an interrupted sync
+data/*.tmp

@@ -1,6 +1,7 @@
 """End-to-end with a fake Garmin: sync -> data/*.json -> render -> HTML."""
 
 import json
+import re
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import pytest
 
 import render
 import sync
-from scoring import Config, Runner
+from scoring import Config, Run, Runner, judge, standings
 
 
 def cfg() -> Config:
@@ -131,8 +132,9 @@ def test_render_end_to_end(tmp_path, monkeypatch):
     html = render.build(c, verdicts, table, status, now)
     assert "Day 3 of 19" in html
     assert "Waiting for a check" in html
-    assert "8.3 behind" in html
-    assert html.count("<tr>") == 1 + 3  # header + 3 counted runs
+    assert "8.3 behind Ben" in html and "Leads by 8.3" in html
+    assert len(re.findall(r'<tr data-r="\d+"(?: class="has-note")?>', html)) == 3  # 3 counted runs
+    assert '<time datetime="2026-12-16T21:00:00+00:00" data-rel' in html  # JS makes it "x min ago"
     data = json.loads(render.runs_json(c, verdicts, table, now))
     assert data["standings"][0]["runner"] == "Ben"
 
@@ -151,3 +153,91 @@ def test_nice_ceiling():
     assert render.nice_ceiling(37) == 40
     assert render.nice_ceiling(115) == 160
     assert render.nice_ceiling(2500) == 3000
+
+
+# ----------------------------------------------------------------------------- page details
+
+
+def scored(c: Config, runs: list[Run], reviews: dict | None = None):
+    verdicts = [judge(r, c, reviews or {}) for r in runs]
+    return verdicts, standings(verdicts, c)
+
+
+def run(runner, day, km, up=0.0, aid=None, **kw):
+    start = datetime(2026, 12, day, 8, 0)
+    return Run(runner, aid or f"{runner}-{day}-{km}", start, "running", km, up, **kw)
+
+
+LIVE = datetime(2026, 12, 16, 21, 0, tzinfo=timezone.utc)
+
+
+def test_tiny_gaps_and_ties_never_read_zero_behind():
+    c = cfg()
+    verdicts, table = scored(c, [run("Ben", 14, 10.03), run("Amy", 14, 10.0)])
+    html = render.build(c, verdicts, table, {}, LIVE)
+    assert "&lt;0.1 behind Ben" in html and "0.0 behind" not in html
+
+    verdicts, table = scored(c, [run("Ben", 14, 10.0), run("Amy", 15, 10.0)])
+    html = render.build(c, verdicts, table, {}, LIVE)
+    assert "Joint lead" in html and "Level with Amy" in html and "behind Amy" not in html
+
+
+def test_before_start_shows_countdown_and_key_status_not_ranks():
+    c = cfg()
+    synced = {"Ben": {"fetched_at": "2026-12-10T11:17:00+00:00", "last_error": None}}
+    html = render.build(c, [], render.standings([], c), synced, datetime(2026, 12, 10, 12, tzinfo=timezone.utc))
+    assert "4 days to go" in html
+    assert html.count('<span class="rank">–</span>') == 2  # nobody is "1st" on zero
+    assert "Garmin linked" in html and "Not linked yet" in html
+    assert "km-effort</small>" not in html and 'class="bar"' not in html
+
+
+def test_final_result_names_the_winner():
+    c = cfg()
+    verdicts, table = scored(c, [run("Ben", 14, 10.0), run("Amy", 20, 12.5, 100)])
+    html = render.build(c, verdicts, table, {}, datetime(2027, 1, 3, 12, tzinfo=timezone.utc))
+    assert "Final result" in html and "Amy wins" in html and "Won by 3.5" in html
+    assert "3.5 ahead of Ben" in html and "Sync problems" not in html
+
+
+def test_runs_table_shows_notes_bests_and_filter_buttons():
+    c = cfg()
+    runs = [
+        run("Ben", 14, 10.0, 50),
+        run("Ben", 15, 6.0, 200),
+        run("Amy", 15, 8.0, 0, aid="manual-2", source="manual", note="watch died"),
+    ]
+    html = render.build(c, *scored(c, runs), {}, LIVE)
+    assert '<tr data-r="1" class="note"><td colspan="5">Added by hand: watch died</td></tr>' in html
+    assert "Ben’s longest run" in html and "Ben’s biggest climb" in html
+    assert "Amy’s longest run" not in html  # one run is not a personal best
+    assert '<div class="chips" role="group" aria-label="Show runs by" hidden>' in html  # JS reveals it
+
+
+def test_names_are_escaped_everywhere():
+    c = Config(**{**cfg().__dict__, "runners": (Runner("<b>Amy</b></script>", "K"), Runner("Ben", "K2"))})
+    verdicts, table = scored(c, [run("<b>Amy</b></script>", 14, 5.0), run("Ben", 14, 4.0)])
+    html = render.build(c, verdicts, table, {}, LIVE)
+    data = html.split('<script type="application/json" id="series">')[1].split("</script>")[0]
+    assert "</" not in data and json.loads(data)["series"][0]["name"] == "<b>Amy</b></script>"
+    page = html.replace(data, "")  # inside the JSON block "<b>" is inert text; elsewhere it must be escaped
+    assert "<b>Amy" not in page and "&lt;b&gt;Amy&lt;/b&gt;" in page
+
+
+def test_page_is_self_contained_and_previews_nicely():
+    c = cfg()
+    verdicts, table = scored(c, [run("Ben", 14, 10.0), run("Amy", 15, 8.0)])
+    html = render.build(c, verdicts, table, {}, LIVE)
+    assert not re.search(r'(src|href)="(https?:)?//|@import|url\(', html)
+    assert 'rel="icon" href="data:image/svg+xml,' in html
+    assert html.count('name="theme-color"') == 2
+    assert '<meta property="og:description" content="Day 3 of 19: Ben leads with 10.0 km-effort, 2.0 ahead of Amy.">' in html
+
+
+def test_end_labels_are_spread_apart_and_stay_on_the_chart():
+    ys = render.spread([50, 51, 52, 300], gap=15, lo=20, hi=200)
+    assert all(b - a >= 14.9 for a, b in zip(ys, ys[1:]))
+    assert ys[0] < 50 < ys[2] and ys[-1] == 200  # spread around the lines; clamped to the plot
+    # near the end the right margin grows so the labels fit; early on the plot uses the width
+    assert render.right_margin(360, 40, 19, 18, label_w=90) >= 90
+    assert render.right_margin(360, 40, 19, 2, label_w=90) == 20

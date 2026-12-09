@@ -4,11 +4,16 @@ Usage:
     python sync.py                 # sync every runner whose key env var is set
     python sync.py --sample        # also save ONE raw activity per runner to samples/
                                    # (local only, git-ignored) to check field names
+    python sync.py --verbose       # full tracebacks (local debugging only: never in CI)
 
 Keys come only from environment variables named in config.json ("secret").
 Tokens live in a temporary directory that is deleted at the end of each runner.
 If Garmin fails for a runner, their last good data is kept and the error recorded,
 so one expired key never wipes someone off the leaderboard.
+
+data/*.json is committed to a public repo, so it holds only activities of a counted
+type, and `last_error` is always one of our own fixed messages: never the text of a
+third-party exception, which can quote request headers (and so the key).
 """
 
 from __future__ import annotations
@@ -20,19 +25,32 @@ import os
 import sys
 import tempfile
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from scoring import ROOT, Config, Runner, UnrecognisedActivity, load_config, parse_garmin_activity
+from scoring import (
+    ROOT,
+    Config,
+    Runner,
+    UnrecognisedActivity,
+    activity_type_of,
+    load_config,
+    parse_garmin_activity,
+)
 
 DATA_DIR = ROOT / "data"
 SAMPLE_DIR = ROOT / "samples"
 PAGE_SIZE = 100
 MAX_PAGES = 20  # 2,000 activities: far beyond three weeks of anyone's training
 RETRY_STATUSES = {429, 500, 502, 503, 504}
+REQUEST_TIMEOUT = 15.0  # seconds; 3 runners x worst-case retries stays inside the step timeout
 
 log = logging.getLogger("sync")
+
+
+class SyncError(Exception):
+    """A failure whose message we wrote ourselves, so it is safe to publish."""
 
 
 class ActivitySource(Protocol):
@@ -43,16 +61,28 @@ def garmin_source(api_key: str, token_dir: Path) -> ActivitySource:
     """Exchange a Personal API key for a bearer token and return a client."""
     from garmin_personal_api import GarminPersonalApiClient, PersonalApiAuthenticator
 
-    with PersonalApiAuthenticator(bearer_token_cache_file=token_dir / "token.json") as auth:
+    with PersonalApiAuthenticator(
+        bearer_token_cache_file=token_dir / "token.json", timeout=REQUEST_TIMEOUT
+    ) as auth:
         token = _with_retries(lambda: auth.obtain_token(api_key, force_refresh=True))
-    return GarminPersonalApiClient(token.access_token)
+    return GarminPersonalApiClient(token.access_token, timeout=REQUEST_TIMEOUT)
 
 
-def _status_of(exc: Exception) -> int | None:
-    return getattr(exc, "status_code", None)
+def check_key(api_key: str, secret: str) -> None:
+    """A key pasted with a line break or odd character makes `requests` raise an error
+    that quotes the whole Authorization header. Catch it before any request is made."""
+    if not api_key:
+        raise SyncError(f"no key: environment variable {secret} is not set")
+    if not api_key.isascii() or not api_key.isprintable() or any(c.isspace() for c in api_key):
+        raise SyncError(f"the key in {secret} contains a space, line break or odd character: re-paste it")
 
 
-def _with_retries(fn: Callable[[], Any], attempts: int = 4, base_delay: float = 5.0) -> Any:
+def _status_of(exc: BaseException) -> int | None:
+    status = getattr(exc, "status_code", None)
+    return status if isinstance(status, int) else None
+
+
+def _with_retries(fn: Callable[[], Any], attempts: int = 3, base_delay: float = 5.0) -> Any:
     for i in range(attempts):
         try:
             return fn()
@@ -66,7 +96,7 @@ def _with_retries(fn: Callable[[], Any], attempts: int = 4, base_delay: float = 
             time.sleep(delay)
 
 
-def _is_network_error(exc: Exception) -> bool:
+def _is_network_error(exc: BaseException) -> bool:
     try:
         import requests
 
@@ -75,8 +105,24 @@ def _is_network_error(exc: Exception) -> bool:
         return False
 
 
+def public_message(exc: BaseException) -> str:
+    """What goes into data/*.json and onto the public page. Built only from our own text."""
+    status = _status_of(exc)
+    if status in (401, 403):
+        return "Garmin rejected the key (expired or deleted?)"
+    if status == 429:
+        return "Garmin rate-limited the request"
+    if status is not None:
+        return f"Garmin returned HTTP {status}"
+    if isinstance(exc, (SyncError, UnrecognisedActivity)):  # our messages; keys names only
+        return str(exc).split("\n")[0][:200]
+    if _is_network_error(exc):
+        return "could not reach Garmin"
+    return f"sync failed ({type(exc).__name__})"
+
+
 def _items(page: Any) -> list[dict[str, Any]]:
-    if page is None:
+    if page is None:  # the client returns None for an empty body
         return []
     if isinstance(page, list):
         return page
@@ -84,7 +130,7 @@ def _items(page: Any) -> list[dict[str, Any]]:
         for key in ("activities", "activityList", "data", "items"):
             if isinstance(page.get(key), list):
                 return page[key]
-    raise UnrecognisedActivity(f"unexpected search response shape: {type(page).__name__}")
+    raise SyncError(f"unexpected search response shape: {type(page).__name__}")
 
 
 def fetch_raw(source: ActivitySource, cfg: Config) -> list[dict[str, Any]]:
@@ -98,11 +144,40 @@ def fetch_raw(source: ActivitySource, cfg: Config) -> list[dict[str, Any]]:
                 start=page_no * PAGE_SIZE, limit=PAGE_SIZE, start_date=start_date, end_date=end_date
             )
         )
-        items = _items(page)
+        items = [i for i in _items(page) if isinstance(i, dict)]
         out.extend(items)
         if len(items) < PAGE_SIZE:
-            break
-    return out
+            return out
+    raise SyncError(f"more than {MAX_PAGES * PAGE_SIZE} activities in the window")
+
+
+def _load_previous(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        previous = json.loads(path.read_text("utf-8"))
+        return previous if isinstance(previous, dict) else {}
+    except (OSError, ValueError) as exc:
+        # A merge-conflict marker or half-written file must not stop everyone's sync.
+        log.error("%s is unreadable (%s); starting it afresh", path.name, type(exc).__name__)
+        return {}
+
+
+def _stored_runs_in_window(previous: dict[str, Any], cfg: Config) -> int:
+    n = 0
+    for r in previous.get("runs", []):
+        try:
+            day = date.fromisoformat(str(r["start_local"])[:10])
+        except (KeyError, TypeError, ValueError):
+            continue
+        n += cfg.start <= day <= cfg.end
+    return n
+
+
+def _write_atomic(path: Path, record: dict[str, Any]) -> None:
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(record, indent=1) + "\n", "utf-8")
+    os.replace(tmp, path)
 
 
 def sync_runner(
@@ -115,7 +190,7 @@ def sync_runner(
 ) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     path = data_dir / f"{runner.slug}.json"
-    previous: dict[str, Any] = json.loads(path.read_text("utf-8")) if path.exists() else {}
+    previous = _load_previous(path)
     record: dict[str, Any] = {
         "runner": runner.name,
         "fetched_at": previous.get("fetched_at"),
@@ -127,46 +202,54 @@ def sync_runner(
 
     api_key = os.environ.get(runner.secret, "").strip()
     try:
-        if not api_key:
-            raise RuntimeError(f"no key: environment variable {runner.secret} is not set")
+        check_key(api_key, runner.secret)
         with tempfile.TemporaryDirectory(prefix="garmin-") as tmp:
             source = make_source(api_key, Path(tmp))
-            raw = fetch_raw(source, cfg)
-            close = getattr(source, "close", None)
-            if callable(close):
-                close()
-
-        runs, skipped = [], 0
-        for item in raw:
             try:
-                runs.append(parse_garmin_activity(item, runner.name, cfg.tz).to_json())
-            except UnrecognisedActivity as exc:
-                skipped += 1
-                log.warning("%s: skipped an activity (%s)", runner.name, exc)
-        if raw and skipped == len(raw):
-            raise UnrecognisedActivity(
-                "no activity could be read - field names may differ; run `python sync.py --sample`"
-            )
-        if save_sample and raw:
+                raw = fetch_raw(source, cfg)
+            finally:
+                close = getattr(source, "close", None)
+                if callable(close):
+                    close()
+
+        if save_sample and raw:  # before any "unreadable" error: that's when it's needed
             SAMPLE_DIR.mkdir(exist_ok=True)
             sample = SAMPLE_DIR / f"{runner.slug}-activity.json"
             sample.write_text(json.dumps(raw[0], indent=2), "utf-8")
             log.info("Saved one raw activity to %s (do not commit it)", sample)
 
+        runs, skipped, unreadable_countable, other_types = [], 0, 0, 0
+        for item in raw:
+            try:
+                run = parse_garmin_activity(item, runner.name, cfg.tz)
+            except (ValueError, TypeError) as exc:  # UnrecognisedActivity is a ValueError
+                skipped += 1
+                kind = activity_type_of(item)
+                unreadable_countable += kind is None or kind in cfg.count_types
+                log.warning("%s: skipped a %s activity (%s)", runner.name, kind or "?", exc)
+                continue
+            if run.type_key in cfg.count_types:
+                runs.append(run.to_json())
+            else:
+                other_types += 1  # walks, rides, gym: never published
+        if unreadable_countable and not runs:
+            raise SyncError(
+                "no run could be read - field names may differ; run `python sync.py --sample`"
+            )
+        stored = _stored_runs_in_window(previous, cfg)
+        if not raw and stored:
+            raise SyncError(f"Garmin returned no activities, though {stored} were saved before")
+
         runs.sort(key=lambda r: r["start_local"])
         record.update(runs=runs, skipped=skipped, fetched_at=now.isoformat(timespec="seconds"))
-        log.info("%s: %d activities in window (%d unreadable)", runner.name, len(runs), skipped)
+        log.info(
+            "%s: %d runs in window (%d other activities, %d unreadable)",
+            runner.name, len(runs), other_types, skipped,
+        )
     except Exception as exc:  # noqa: BLE001 - one runner's failure must not stop the rest
-        status = _status_of(exc)
-        if status == 401:
-            message = "Garmin rejected the key (expired or deleted?)"
-        elif status == 429:
-            message = "Garmin rate-limited the request"
-        elif status is not None:
-            message = f"Garmin returned HTTP {status}"
-        else:
-            message = str(exc).split("\n")[0][:200]
+        message = public_message(exc)
         log.error("%s: %s - keeping previous data", runner.name, message)
+        log.debug("details", exc_info=True)  # --verbose only; may quote request headers
         record["last_error"] = message
         record["error_since"] = previous.get("error_since") or now.isoformat(timespec="seconds")
 
@@ -175,27 +258,35 @@ def sync_runner(
     stable = {k: v for k, v in record.items() if k != "fetched_at"}
     prev_stable = {k: v for k, v in previous.items() if k != "fetched_at"}
     if stable != prev_stable or not path.exists():
-        path.write_text(json.dumps(record, indent=1) + "\n", "utf-8")
+        _write_atomic(path, record)
     else:
         # keep fetched_at fresh on disk too, but only if it moved by > 6 h (limits commits)
         old = previous.get("fetched_at")
         if record["fetched_at"] and old and _hours_between(old, record["fetched_at"]) >= 6:
-            path.write_text(json.dumps(record, indent=1) + "\n", "utf-8")
+            _write_atomic(path, record)
     return record
 
 
 def _hours_between(a: str, b: str) -> float:
-    return abs((datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds()) / 3600
+    try:
+        return abs((datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds()) / 3600
+    except (TypeError, ValueError):
+        return float("inf")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--sample", action="store_true", help="save one raw activity per runner")
     parser.add_argument("--only", help="sync just this runner (name)")
+    parser.add_argument("--verbose", action="store_true", help="log full errors (local use only)")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(levelname)s %(name)s: %(message)s",
+    )
     # The Garmin client logs request URLs at INFO; they hold no secrets, but keep logs short.
     logging.getLogger("garmin_personal_api").setLevel(logging.WARNING)
+    logging.getLogger("urllib3").setLevel(logging.WARNING)
 
     cfg = load_config()
     runners = [r for r in cfg.runners if not args.only or r.name.lower() == args.only.lower()]

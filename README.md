@@ -12,7 +12,8 @@ render.py          data -> site/index.html + site/runs.json
 demo.py            preview the page with made-up runs, no keys needed
 manual_runs.csv    runs added by hand (watch died, key revoked)
 review.csv         approve/exclude runs flagged for implausible climb
-tests/             pytest suite (34 tests)
+tests/             pytest suite
+requirements-ci.txt  hash-pinned packages for the Action (regenerate from requirements-ci.in)
 .github/workflows/sync.yml
 ```
 
@@ -23,7 +24,7 @@ Python 3.12+ is required by Garmin's client.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-pytest                                   # should say 34 passed
+pytest                                   # everything should pass
 python demo.py && open site/index.html   # preview with fake data
 
 export GARMIN_KEY_BEN='paste-your-key'   # never commit this
@@ -38,10 +39,12 @@ python sync.py --only Ben --sample
 
 - `samples/ben-activity.json` is one raw activity. It's git-ignored because it can contain
   your GPS start point. Check that it has `distance` (metres), `elevationGain` (metres),
-  `activityType.typeKey` and `startTimeLocal`.
+  `activityType.typeKey` and `startTimeGMT` (runs are judged on UK time from this, so a
+  runner abroad isn't scored on their local clock; `startTimeLocal` is only a fallback).
 - `data/ben.json` should list last week's runs with sensible km and climb.
 - If a field has a different name, add it to the fallbacks in
-  `parse_garmin_activity()` in `scoring.py`. The log names the keys it found.
+  `parse_garmin_activity()` in `scoring.py`. The log names the keys it found;
+  `python sync.py --only Ben --verbose` shows the full error (keep that output to yourself).
 - `python render.py && open site/index.html`.
 
 Put the dates back to `2026-12-14` / `2027-01-01` and delete `data/*.json` afterwards.
@@ -50,14 +53,22 @@ Put the dates back to `2026-12-14` / `2027-01-01` and delete `data/*.json` after
 
 1. Create a **private** repo and push this folder to `main`.
 2. **Settings → Secrets and variables → Actions → New repository secret**: add
-   `GARMIN_KEY_BEN`, `GARMIN_KEY_A`, `GARMIN_KEY_B`, one key each.
+   `GARMIN_KEY_BEN`, `GARMIN_KEY_A`, `GARMIN_KEY_B`, one key each, pasted on one line.
+   (A key with a space or line break in it is refused before it's sent anywhere.)
+   Also worth setting: **Settings → Actions → General → Allow actions created by GitHub**
+   only (the workflow uses nothing else).
 3. Edit the runner names in `config.json` ("Friend A" → their real first name). If you
    change a `secret` name, change the matching `env:` line in `.github/workflows/sync.yml`.
 4. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
    Pages from a private repo needs GitHub Pro, which is free with the
    [Student Developer Pack](https://education.github.com/pack). Without it, make the repo
-   public. Keys stay secret either way, but `data/` would then be public: it holds only dates,
-   activity types, distance, climb and duration, with no GPS, heart rate or run names.
+   public. Keys stay secret either way, but `data/` (and its git history) would then be
+   public. For each run of a counted type it holds the start time to the second, the
+   Garmin activity ID, distance, climb, descent and duration; walks, rides and other
+   activities aren't saved, and there's no GPS, heart rate or run name. The page itself is
+   always public. An activity ID opens that run on Garmin Connect, map included, if its
+   privacy is set to Everyone, so everyone should check **Garmin Connect → Settings →
+   Privacy → Activities**.
 5. **Actions → Sync leaderboard → Run workflow.** The page URL appears on the run's
    deploy step. After that it runs every hour at :17.
 
@@ -71,9 +82,14 @@ person's total by hand against Garmin Connect. Then set the real dates back, del
 
 - **A run is flagged** ("Waiting for a check" on the page): it climbs more than 150 m per km.
   Look at it in Garmin Connect, then add a line to `review.csv`:
-  `17123456789,approve,checked - Haldon hill reps` (or `exclude`).
+  `17123456789,approve,checked - Haldon hill reps` (or `exclude`). The page shows the ID
+  to use; a hand-added run has one like `manual-3f2a9c1d`, which stays the same however
+  you reorder `manual_runs.csv` (edit the run itself and it gets a new one).
 - **A run is missing** (key revoked, watch died): add it to `manual_runs.csv`:
   `Ben,2026-12-20,09:15,8.2,120,watch died`. It shows on the page as added by hand.
+  Saving from Excel is fine (`20/12/2026` dates work too). A typo fails the "Build page"
+  step and GitHub emails you; new runs are still saved, and the page catches up once
+  it's fixed.
 - **"Sync problems" banner:** usually an expired or deleted key. That runner's earlier runs
   are kept. Get a new key and update the secret.
 - Every rule lives in `config.json`: dates, climb ratio, optional descent bonus
