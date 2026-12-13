@@ -53,6 +53,7 @@ jobs:
           GARMIN_KEY_BEN: ${{ secrets.GARMIN_KEY_BEN }}
           GARMIN_KEY_A: ${{ secrets.GARMIN_KEY_A }}
           GARMIN_KEY_B: ${{ secrets.GARMIN_KEY_B }}
+          GARMIN_KEY_C: ${{ secrets.GARMIN_KEY_C }}   # spare: unused until a runner in config.json names it
           # Hourly runs stop pulling once the competition is over; the final midnight
           # sync, a push or "Run workflow" always pull.
           SCHEDULED: ${{ github.event_name == 'schedule' && github.event.schedule != '0 0 1 1 *' }}
