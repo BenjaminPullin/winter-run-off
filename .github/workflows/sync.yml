@@ -8,6 +8,11 @@ on:
     # midnight are excluded anyway. Hourly runs pull nothing after this (sync.py --scheduled).
     - cron: "0 0 1 1 *"
   workflow_dispatch:        # "Run workflow" button for an instant refresh
+    inputs:
+      only:
+        description: "Sync just this runner (blank = everyone)"
+        required: false
+        default: ""
   push:
     branches: [main]
     paths-ignore: ["data/**", "README.md"]
@@ -51,7 +56,8 @@ jobs:
           # Hourly runs stop pulling once the competition is over; the final midnight
           # sync, a push or "Run workflow" always pull.
           SCHEDULED: ${{ github.event_name == 'schedule' && github.event.schedule != '0 0 1 1 *' }}
-        run: python sync.py $([ "$SCHEDULED" = true ] && echo --scheduled)
+          ONLY: ${{ inputs.only }}   # passed via env, never pasted into the script
+        run: python sync.py $([ "$SCHEDULED" = true ] && echo --scheduled) ${ONLY:+--only "$ONLY"}
 
       # Saved before the page is built, so a typo in manual_runs.csv or review.csv
       # can't stop fresh runs being kept. Later steps run even if the sync step failed

@@ -1,5 +1,7 @@
 # Winter Run-Off: Garmin running leaderboard
 
+**Live page: https://benjaminpullin.github.io/winter-run-off/**
+
 An hourly GitHub Action pulls each runner's activities from the Garmin Personal API, scores
 them in ITRA km-effort (distance + 1 km per 100 m climbed) and publishes a static leaderboard
 to GitHub Pages. It needs no server, no database and no logins.
@@ -106,7 +108,8 @@ the result stays frozen.
 
 A run from the 31st that reaches Garmin Connect after the final sync (a watch that hadn't
 synced yet) is missed. If someone says theirs is missing, check it in Garmin Connect, then
-**Actions → Sync leaderboard → Run workflow** (or any push) pulls once more; it still only
+**Actions → Sync leaderboard → Run workflow** (or any push) pulls once more (type a
+name in the box to pull just that runner); it still only
 counts runs that started on or before the 31st.
 
 ## Wind-down (Sat 2 Jan)
