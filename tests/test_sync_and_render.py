@@ -241,3 +241,66 @@ def test_end_labels_are_spread_apart_and_stay_on_the_chart():
     # near the end the right margin grows so the labels fit; early on the plot uses the width
     assert render.right_margin(360, 40, 19, 18, label_w=90) >= 90
     assert render.right_margin(360, 40, 19, 2, label_w=90) == 20
+
+
+# --- The finish: last day is 31 Dec, final sync at midnight, then frozen ---------------
+
+def nye_cfg() -> Config:
+    import dataclasses
+    return dataclasses.replace(cfg(), end=date(2026, 12, 31))
+
+
+@pytest.mark.parametrize(
+    "when, over",
+    [
+        (datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc), False),
+        (datetime(2027, 1, 1, 0, 0, 0, tzinfo=timezone.utc), True),
+        (datetime(2027, 1, 1, 0, 17, tzinfo=timezone.utc), True),
+    ],
+)
+def test_is_over_at_midnight_uk(when, over):
+    assert sync.is_over(nye_cfg(), when) is over
+
+
+def test_new_years_day_run_does_not_count():
+    c = nye_cfg()
+    assert c.window_end == datetime(2027, 1, 1, 0, 0)
+    last = judge(Run("Ben", "1", datetime(2026, 12, 31, 23, 59), "running", 5.0, 50, 0, 1800), c, {})
+    late = judge(Run("Ben", "2", datetime(2027, 1, 1, 0, 0), "running", 5.0, 50, 0, 1800), c, {})
+    assert last.status == "counted"
+    assert (late.status, late.reason) == ("excluded", "outside competition dates")
+
+
+def _main_calls(monkeypatch, argv, now):
+    called = []
+    monkeypatch.setattr(sync, "load_config", nye_cfg)
+    monkeypatch.setattr(sync, "sync_runner", lambda r, c, **k: called.append(r.name) or {"last_error": None})
+    assert sync.main(argv, now=now) == 0
+    return called
+
+
+def test_hourly_sync_frozen_after_finish(monkeypatch):
+    after = datetime(2027, 1, 1, 1, 17, tzinfo=timezone.utc)
+    assert _main_calls(monkeypatch, ["--scheduled"], after) == []
+
+
+def test_final_and_manual_syncs_still_pull_after_finish(monkeypatch):
+    after = datetime(2027, 1, 1, 0, 3, tzinfo=timezone.utc)
+    assert _main_calls(monkeypatch, [], after) == ["Ben", "Amy"]
+
+
+def test_hourly_sync_runs_during_competition(monkeypatch):
+    during = datetime(2026, 12, 31, 22, 17, tzinfo=timezone.utc)
+    assert _main_calls(monkeypatch, ["--scheduled"], during) == ["Ben", "Amy"]
+
+
+def test_page_crowns_winner_after_midnight():
+    c = nye_cfg()
+    runs = [Run("Ben", "1", datetime(2026, 12, 20, 9), "running", 10.0, 100, 0, 3600),
+            Run("Amy", "2", datetime(2026, 12, 21, 9), "running", 5.0, 0, 0, 1800)]
+    verdicts = [judge(r, c, {}) for r in runs]
+    table = standings(verdicts, c)
+    before = render.build(c, verdicts, table, {}, datetime(2026, 12, 31, 23, 59, tzinfo=timezone.utc))
+    after = render.build(c, verdicts, table, {}, datetime(2027, 1, 1, 0, 5, tzinfo=timezone.utc))
+    assert "Ben wins" not in before
+    assert "Ben wins" in after and "Final result" in after

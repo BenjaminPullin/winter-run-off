@@ -47,7 +47,7 @@ python sync.py --only Ben --sample
   `python sync.py --only Ben --verbose` shows the full error (keep that output to yourself).
 - `python render.py && open site/index.html`.
 
-Put the dates back to `2026-12-14` / `2027-01-01` and delete `data/*.json` afterwards.
+Put the dates back to `2026-12-14` / `2026-12-31` and delete `data/*.json` afterwards.
 
 ## 2. Put it on GitHub (Sat 12 Dec)
 
@@ -96,9 +96,22 @@ person's total by hand against Garmin Connect. Then set the real dates back, del
   (`metres_descent_per_bonus_km`, e.g. 300), minimum distance, flag threshold and which
   Garmin activity types count.
 
+## The finish (midnight, 31 Dec → 1 Jan)
+
+The last day is 31 Dec: a run must **start** before midnight UK time to count, so nothing on
+New Year's Day counts. A final sync runs at 00:00 on 1 Jan (GitHub may start it a few
+minutes late, which doesn't matter: runs are judged by their start time). The page then
+shows "Final result" and crowns the winner. From then on the hourly runs pull nothing, so
+the result stays frozen.
+
+A run from the 31st that reaches Garmin Connect after the final sync (a watch that hadn't
+synced yet) is missed. If someone says theirs is missing, check it in Garmin Connect, then
+**Actions → Sync leaderboard → Run workflow** (or any push) pulls once more; it still only
+counts runs that started on or before the 31st.
+
 ## Wind-down (Sat 2 Jan)
 
-1. Run the workflow once more for the final sync.
+1. Check the final result. Run the workflow by hand only if a late upload is missing.
 2. Everyone deletes their key on Garmin Connect (Settings → Account → Personal API Token).
    This also kills any tokens.
 3. Delete the three repo secrets and disable the workflow (Actions → Sync leaderboard → ⋯ →

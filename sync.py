@@ -5,6 +5,8 @@ Usage:
     python sync.py --sample        # also save ONE raw activity per runner to samples/
                                    # (local only, git-ignored) to check field names
     python sync.py --verbose       # full tracebacks (local debugging only: never in CI)
+    python sync.py --scheduled     # the hourly Action: does nothing once the competition is
+                                   # over, so the final midnight sync's results stay frozen
 
 Keys come only from environment variables named in config.json ("secret").
 Tokens live in a temporary directory that is deleted at the end of each runner.
@@ -274,11 +276,18 @@ def _hours_between(a: str, b: str) -> float:
         return float("inf")
 
 
-def main(argv: list[str] | None = None) -> int:
+def is_over(cfg: Config, now: datetime) -> bool:
+    """True from midnight (UK time) after the last day."""
+    return now.astimezone(cfg.tz).replace(tzinfo=None) >= cfg.window_end
+
+
+def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--sample", action="store_true", help="save one raw activity per runner")
     parser.add_argument("--only", help="sync just this runner (name)")
     parser.add_argument("--verbose", action="store_true", help="log full errors (local use only)")
+    parser.add_argument("--scheduled", action="store_true",
+                        help="hourly run: skip once the competition is over")
     args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
@@ -289,6 +298,10 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("urllib3").setLevel(logging.WARNING)
 
     cfg = load_config()
+    if args.scheduled and is_over(cfg, now or datetime.now(timezone.utc)):
+        log.info("The competition is over and the final sync has run: results are frozen. "
+                 "Run the workflow by hand to pull a late upload.")
+        return 0
     runners = [r for r in cfg.runners if not args.only or r.name.lower() == args.only.lower()]
     if not runners:
         parser.error(f"no runner called {args.only!r} in config.json")

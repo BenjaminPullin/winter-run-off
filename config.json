@@ -2,7 +2,7 @@
   "title": "Winter Run-Off",
   "timezone": "Europe/London",
   "start": "2026-12-14",
-  "end": "2027-01-01",
+  "end": "2026-12-31",
 
   "metres_climb_per_bonus_km": 100,
   "metres_descent_per_bonus_km": null,
