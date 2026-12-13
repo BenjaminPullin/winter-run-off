@@ -55,7 +55,7 @@ Put the dates back to `2026-12-14` / `2026-12-31` and delete `data/*.json` after
 
 1. Create a **private** repo and push this folder to `main`.
 2. **Settings → Secrets and variables → Actions → New repository secret**: add
-   `GARMIN_KEY_BEN`, `GARMIN_KEY_A`, `GARMIN_KEY_B`, one key each, pasted on one line.
+   `GARMIN_KEY_BEN`, `GARMIN_KEY_A`, `GARMIN_KEY_B`, `GARMIN_KEY_C`, one key each, pasted on one line.
    (A key with a space or line break in it is refused before it's sent anywhere.)
    Also worth setting: **Settings → Actions → General → Allow actions created by GitHub**
    only (the workflow uses nothing else).
@@ -82,17 +82,17 @@ person's total by hand against Garmin Connect. Then set the real dates back, del
 
 ## Adding a runner later
 
-A spare secret, `GARMIN_KEY_C`, is already wired into the workflow; nothing uses it, and the
+A spare secret, `GARMIN_KEY_D`, is already wired into the workflow; nothing uses it, and the
 page doesn't change, until a runner in `config.json` names it.
 
 1. Have them send the key as plain text (copying from some chat apps adds spaces or swaps
    characters). Copy it, then run this in a terminal. It goes straight from the clipboard to
    GitHub, never on screen or in a file or your shell history:
-   `pbpaste | tr -d '[:space:]' | gh secret set GARMIN_KEY_C`
-2. Add `{"name": "Their name", "secret": "GARMIN_KEY_C"}` to `runners` in `config.json`,
+   `pbpaste | tr -d '[:space:]' | gh secret set GARMIN_KEY_D`
+2. Add `{"name": "Their name", "secret": "GARMIN_KEY_D"}` to `runners` in `config.json`,
    commit and push. The push runs a sync; check the log says `<name>: N runs in window`.
 
-For a fifth, add a `GARMIN_KEY_D` line to the `env:` block in `sync.yml` the same way.
+For another after that, add a `GARMIN_KEY_E` line to the `env:` block in `sync.yml` the same way.
 Keys never go in this repo, in chat, or in a `.env` here: only in repo secrets.
 
 ## During the competition
