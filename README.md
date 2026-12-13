@@ -1,6 +1,6 @@
 # Winter Run-Off: Garmin running leaderboard
 
-**Live page: https://benjaminpullin.github.io/winter-run-off/**
+**Live page: https://benjaminpullin.github.io/winter-run-off/
 
 An hourly GitHub Action pulls each runner's activities from the Garmin Personal API, scores
 them in ITRA km-effort (distance + 1 km per 100 m climbed) and publishes a static leaderboard
