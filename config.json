@@ -19,7 +19,7 @@
 
   "runners": [
     {"name": "Ben", "secret": "GARMIN_KEY_BEN"},
-    {"name": "Friend A", "secret": "GARMIN_KEY_A"},
+    {"name": "Andrew", "secret": "GARMIN_KEY_A"},
     {"name": "Friend B", "secret": "GARMIN_KEY_B"}
   ]
 }
