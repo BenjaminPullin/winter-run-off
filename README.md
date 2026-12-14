@@ -113,13 +113,43 @@ Keys never go in this repo, in chat, or in a `.env` here: only in repo secrets.
   (`metres_descent_per_bonus_km`, e.g. 300), minimum distance, flag threshold and which
   Garmin activity types count.
 
+## Making the hourly refresh reliable
+
+GitHub runs scheduled workflows only when it has spare capacity, and it skips the rest
+without saying so. Here it ran 9 of the ~140 hourly syncs between 9 and 14 Dec, so the page
+can go 10+ hours without updating (it says "may be out of date" after 3). Running at :17
+rather than on the hour hasn't helped. An outside timer that presses "Run workflow" through
+GitHub's API does. It takes about 10 minutes:
+
+1. **A token that can only start workflows here.** GitHub → Settings → Developer settings →
+   Personal access tokens → **Fine-grained tokens** → Generate. Repository access: *Only
+   select repositories* → `winter-run-off`. Permissions → Repository → **Actions: Read and
+   write** (nothing else). Expiration: a custom date in early January.
+2. **A timer.** At [cron-job.org](https://cron-job.org) (free), create a cron job:
+   - URL: `https://api.github.com/repos/benjaminpullin/winter-run-off/actions/workflows/sync.yml/dispatches`
+   - Schedule: every hour at minute **47** (so it doesn't clash with GitHub's own :17)
+   - Advanced → Request method **POST**; headers
+     `Authorization: Bearer <the token>`, `Accept: application/vnd.github+json`,
+     `X-GitHub-Api-Version: 2022-11-28`; request body
+     `{"ref":"main","inputs":{"scheduled":"true"}}`
+3. Press **Test run**. GitHub should answer `204` and a new run should appear under Actions
+   (`401`/`403`: a wrong token or permission; `422`: a typo in the body).
+
+`"scheduled": "true"` makes it behave like GitHub's hourly run, so it stops pulling once
+the final result is in. GitHub's cron stays on as a backup; when both fire in the same
+hour, Garmin just gets one extra set of requests. The token lives on a third-party site.
+It can start, cancel, re-run and delete workflow runs in this repo, but it can't read the
+Garmin keys or change any code. Delete it, and the cron job, in the wind-down.
+
 ## The finish (midnight, 31 Dec → 1 Jan)
 
 The last day is 31 Dec: a run must **start** before midnight UK time to count, so nothing on
-New Year's Day counts. A final sync runs at 00:00 on 1 Jan (GitHub may start it a few
-minutes late, which doesn't matter: runs are judged by their start time). The page then
-shows "Final result" and crowns the winner. From then on the hourly runs pull nothing, so
-the result stays frozen.
+New Year's Day counts. A final sync is scheduled for 00:00 on 1 Jan. If GitHub starts it
+late or skips it, the next scheduled run (GitHub's or the outside timer's) does the final
+pull for anyone not yet pulled since midnight; runs are judged by their start time, so
+a late final pull only picks up more late uploads. The page shows "Final result" and
+crowns the winner from midnight. Once every runner has been pulled after midnight,
+scheduled runs pull nothing, so the result stays frozen.
 
 A run from the 31st that reaches Garmin Connect after the final sync (a watch that hadn't
 synced yet) is missed. If someone says theirs is missing, check it in Garmin Connect, then
@@ -132,8 +162,9 @@ counts runs that started on or before the 31st.
 1. Check the final result. Run the workflow by hand only if a late upload is missing.
 2. Everyone deletes their key on Garmin Connect (Settings → Account → Personal API Token).
    This also kills any tokens.
-3. Delete the three repo secrets and disable the workflow (Actions → Sync leaderboard → ⋯ →
+3. Delete the repo secrets and disable the workflow (Actions → Sync leaderboard → ⋯ →
    Disable). The page stays up showing "Final result".
+4. If you set up the outside timer: delete the cron job and the fine-grained token.
 
 ## Notes
 

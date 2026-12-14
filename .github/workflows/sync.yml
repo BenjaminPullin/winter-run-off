@@ -3,9 +3,12 @@ name: Sync leaderboard
 on:
   schedule:
     - cron: "17 * * * *"   # hourly at :17 (top-of-hour runs are the most delayed)
+    # GitHub skips most of these (9 of ~140 ran, 9-14 Dec): see README,
+    # "Making the hourly refresh reliable".
     # Final sync: midnight on 1 Jan (UTC is UK time in winter), just after the last day
-    # in config.json. GitHub may start it a few minutes late; runs that started after
-    # midnight are excluded anyway. Hourly runs pull nothing after this (sync.py --scheduled).
+    # in config.json. If GitHub skips it, the next scheduled run does the final pull;
+    # runs that started after midnight are excluded anyway. After that, scheduled runs
+    # pull nothing (sync.py --scheduled).
     - cron: "0 0 1 1 *"
   workflow_dispatch:        # "Run workflow" button for an instant refresh
     inputs:
@@ -13,6 +16,10 @@ on:
         description: "Sync just this runner (blank = everyone)"
         required: false
         default: ""
+      scheduled:
+        description: "Act as the hourly run: stop pulling after the final result (for an outside timer; leave unticked)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths-ignore: ["data/**", "README.md"]
@@ -55,9 +62,9 @@ jobs:
           GARMIN_KEY_B: ${{ secrets.GARMIN_KEY_B }}
           GARMIN_KEY_C: ${{ secrets.GARMIN_KEY_C }}
           GARMIN_KEY_D: ${{ secrets.GARMIN_KEY_D }}   # spare: unused until a runner in config.json names it
-          # Hourly runs stop pulling once the competition is over; the final midnight
-          # sync, a push or "Run workflow" always pull.
-          SCHEDULED: ${{ github.event_name == 'schedule' && github.event.schedule != '0 0 1 1 *' }}
+          # Scheduled runs (GitHub's or an outside timer's) stop pulling once every runner
+          # has been pulled after the finish; a push or "Run workflow" always pull.
+          SCHEDULED: ${{ github.event_name == 'schedule' || inputs.scheduled == true || inputs.scheduled == 'true' }}
           ONLY: ${{ inputs.only }}   # passed via env, never pasted into the script
         run: python sync.py $([ "$SCHEDULED" = true ] && echo --scheduled) ${ONLY:+--only "$ONLY"}
 

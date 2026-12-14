@@ -271,17 +271,65 @@ def test_new_years_day_run_does_not_count():
     assert (late.status, late.reason) == ("excluded", "outside competition dates")
 
 
-def _main_calls(monkeypatch, argv, now):
+def _main_calls(monkeypatch, argv, now, data_dir=None):
     called = []
     monkeypatch.setattr(sync, "load_config", nye_cfg)
     monkeypatch.setattr(sync, "sync_runner", lambda r, c, **k: called.append(r.name) or {"last_error": None})
+    if data_dir is not None:
+        monkeypatch.setattr(sync, "DATA_DIR", data_dir)
     assert sync.main(argv, now=now) == 0
     return called
 
 
-def test_hourly_sync_frozen_after_finish(monkeypatch):
+def _saved(data_dir, name, fetched_at):
+    data_dir.mkdir(exist_ok=True)
+    (data_dir / f"{name.lower()}.json").write_text(json.dumps({"runner": name, "fetched_at": fetched_at}))
+
+
+def test_hourly_sync_frozen_after_finish(tmp_path, monkeypatch):
+    _saved(tmp_path, "Ben", "2027-01-01T00:04:00+00:00")
+    _saved(tmp_path, "Amy", "2027-01-01T00:04:01+00:00")
     after = datetime(2027, 1, 1, 1, 17, tzinfo=timezone.utc)
-    assert _main_calls(monkeypatch, ["--scheduled"], after) == []
+    assert _main_calls(monkeypatch, ["--scheduled"], after, tmp_path) == []
+
+
+def test_dropped_midnight_sync_is_made_up_by_next_hourly_run(tmp_path, monkeypatch):
+    # GitHub skipped the midnight run: the last pull was on the evening of the 31st.
+    _saved(tmp_path, "Ben", "2026-12-31T19:41:00+00:00")
+    _saved(tmp_path, "Amy", "2027-01-01T00:04:00+00:00")  # Amy was pulled after midnight
+    after = datetime(2027, 1, 1, 9, 17, tzinfo=timezone.utc)
+    assert _main_calls(monkeypatch, ["--scheduled"], after, tmp_path) == ["Ben"]
+    # unreadable or missing data counts as not pulled yet
+    (tmp_path / "amy.json").write_text("<<<<<<< merge conflict")
+    assert _main_calls(monkeypatch, ["--scheduled"], after, tmp_path) == ["Ben", "Amy"]
+
+
+def test_first_pull_after_finish_is_saved_even_if_nothing_changed(tmp_path, monkeypatch):
+    monkeypatch.setenv("K_BEN", "key")
+    c = nye_cfg()
+    garmin = FakeGarmin([act(1, "2026-12-31 18:00:00", 5, 10)])
+    evening = datetime(2026, 12, 31, 22, 17, tzinfo=timezone.utc)
+    sync.sync_runner(c.runners[0], c, lambda k, d: garmin, data_dir=tmp_path, now=evening)
+    assert not sync.pulled_after_finish(c.runners[0], c, tmp_path)
+    # an hour later nothing has changed, so nothing is rewritten (no hourly no-op commits)...
+    sync.sync_runner(c.runners[0], c, lambda k, d: garmin, data_dir=tmp_path,
+                     now=datetime(2026, 12, 31, 23, 17, tzinfo=timezone.utc))
+    assert json.loads((tmp_path / "ben.json").read_text())["fetched_at"] == "2026-12-31T22:17:00+00:00"
+    # ...but the first pull after midnight is saved, which freezes the result
+    sync.sync_runner(c.runners[0], c, lambda k, d: garmin, data_dir=tmp_path,
+                     now=datetime(2027, 1, 1, 0, 3, tzinfo=timezone.utc))
+    assert sync.pulled_after_finish(c.runners[0], c, tmp_path)
+
+
+def test_failed_final_pull_is_retried_next_hour(tmp_path, monkeypatch):
+    monkeypatch.setenv("K_BEN", "key")
+    c = nye_cfg()
+    monkeypatch.setattr(sync.time, "sleep", lambda s: None)
+    _saved(tmp_path, "Ben", "2026-12-31T19:41:00+00:00")
+    rec = sync.sync_runner(c.runners[0], c, lambda k, d: FakeGarmin([], fail=HttpErr(503)),
+                           data_dir=tmp_path, now=datetime(2027, 1, 1, 0, 3, tzinfo=timezone.utc))
+    assert rec["last_error"] == "Garmin returned HTTP 503"
+    assert not sync.pulled_after_finish(c.runners[0], c, tmp_path)
 
 
 def test_final_and_manual_syncs_still_pull_after_finish(monkeypatch):

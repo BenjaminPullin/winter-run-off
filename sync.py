@@ -5,8 +5,9 @@ Usage:
     python sync.py --sample        # also save ONE raw activity per runner to samples/
                                    # (local only, git-ignored) to check field names
     python sync.py --verbose       # full tracebacks (local debugging only: never in CI)
-    python sync.py --scheduled     # the hourly Action: does nothing once the competition is
-                                   # over, so the final midnight sync's results stay frozen
+    python sync.py --scheduled     # the hourly Action: once the competition is over, pulls
+                                   # each runner one last time (if the midnight sync didn't),
+                                   # then does nothing, so the final results stay frozen
 
 Keys come only from environment variables named in config.json ("secret").
 Tokens live in a temporary directory that is deleted at the end of each runner.
@@ -259,13 +260,15 @@ def sync_runner(
     # Only rewrite when something changed, so git doesn't get an hourly no-op commit.
     stable = {k: v for k, v in record.items() if k != "fetched_at"}
     prev_stable = {k: v for k, v in previous.items() if k != "fetched_at"}
+    old = previous.get("fetched_at")
     if stable != prev_stable or not path.exists():
         _write_atomic(path, record)
-    else:
+    elif _after_finish(record["fetched_at"], cfg) and not _after_finish(old, cfg):
+        # the first pull after the finish is always saved: it's what freezes the result
+        _write_atomic(path, record)
+    elif record["fetched_at"] and old and _hours_between(old, record["fetched_at"]) >= 6:
         # keep fetched_at fresh on disk too, but only if it moved by > 6 h (limits commits)
-        old = previous.get("fetched_at")
-        if record["fetched_at"] and old and _hours_between(old, record["fetched_at"]) >= 6:
-            _write_atomic(path, record)
+        _write_atomic(path, record)
     return record
 
 
@@ -279,6 +282,19 @@ def _hours_between(a: str, b: str) -> float:
 def is_over(cfg: Config, now: datetime) -> bool:
     """True from midnight (UK time) after the last day."""
     return now.astimezone(cfg.tz).replace(tzinfo=None) >= cfg.window_end
+
+
+def _after_finish(fetched_at: Any, cfg: Config) -> bool:
+    try:
+        return is_over(cfg, datetime.fromisoformat(fetched_at))
+    except (TypeError, ValueError):
+        return False
+
+
+def pulled_after_finish(runner: Runner, cfg: Config, data_dir: Path | None = None) -> bool:
+    """Has this runner's data been pulled from Garmin since the competition ended?"""
+    previous = _load_previous((data_dir or DATA_DIR) / f"{runner.slug}.json")
+    return _after_finish(previous.get("fetched_at"), cfg)
 
 
 def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
@@ -298,13 +314,18 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
     logging.getLogger("urllib3").setLevel(logging.WARNING)
 
     cfg = load_config()
-    if args.scheduled and is_over(cfg, now or datetime.now(timezone.utc)):
-        log.info("The competition is over and the final sync has run: results are frozen. "
-                 "Run the workflow by hand to pull a late upload.")
-        return 0
     runners = [r for r in cfg.runners if not args.only or r.name.lower() == args.only.lower()]
     if not runners:
         parser.error(f"no runner called {args.only!r} in config.json")
+    if args.scheduled and is_over(cfg, now or datetime.now(timezone.utc)):
+        # GitHub often drops scheduled runs, the midnight one included, so the first
+        # scheduled run after the finish pulls anyone not yet pulled since; then it's frozen.
+        runners = [r for r in runners if not pulled_after_finish(r, cfg)]
+        if not runners:
+            log.info("The competition is over and the final sync has run: results are frozen. "
+                     "Run the workflow by hand to pull a late upload.")
+            return 0
+        log.info("The competition is over: final pull for %s", ", ".join(r.name for r in runners))
     failures = sum(
         1 for r in runners if sync_runner(r, cfg, save_sample=args.sample)["last_error"]
     )
