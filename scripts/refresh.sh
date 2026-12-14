@@ -10,7 +10,7 @@ REPO="${REPO:-benjaminpullin/winter-run-off}"
 ONLY="${1:-}"
 cd "$(dirname "$0")/.."
 
-since=$(date -u -d '-1 min' +%Y-%m-%dT%H:%M:%SZ)
+since=$(date -u -d '-1 min' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-1M +%Y-%m-%dT%H:%M:%SZ)  # GNU, else macOS
 if ! out=$(gh api -X POST "repos/$REPO/actions/workflows/sync.yml/dispatches" \
            -f ref=main -f "inputs[only]=$ONLY" 2>&1); then
   echo "REFUSED: GitHub would not start the workflow: $out"
