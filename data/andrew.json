@@ -40,6 +40,6 @@
   }
  ],
  "skipped": 0,
- "last_error": null,
- "error_since": null
+ "last_error": "Garmin returned HTTP 500",
+ "error_since": "2026-12-16T17:59:19+00:00"
 }
