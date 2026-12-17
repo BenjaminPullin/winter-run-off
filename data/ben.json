@@ -1,6 +1,6 @@
 {
  "runner": "Ben",
- "fetched_at": "2026-12-17T00:08:08+00:00",
+ "fetched_at": "2026-12-17T17:42:36+00:00",
  "runs": [
   {
    "runner": "Ben",
@@ -40,6 +40,6 @@
   }
  ],
  "skipped": 0,
- "last_error": "Garmin returned HTTP 500",
- "error_since": "2026-12-17T13:10:37+00:00"
+ "last_error": null,
+ "error_since": null
 }
