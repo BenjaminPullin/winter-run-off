@@ -1,6 +1,6 @@
 {
  "runner": "Ben",
- "fetched_at": "2026-12-18T16:16:28+00:00",
+ "fetched_at": "2026-12-18T20:37:24+00:00",
  "runs": [
   {
    "runner": "Ben",
@@ -47,6 +47,18 @@
    "ascent_m": 168.6700000166893,
    "descent_m": 163.17000000178814,
    "duration_s": 3895.635009765625,
+   "source": "garmin",
+   "note": ""
+  },
+  {
+   "runner": "Ben",
+   "activity_id": "25436812119",
+   "start_local": "2026-12-18T17:30:48",
+   "type_key": "running",
+   "distance_km": 5.686419921875,
+   "ascent_m": 105.93999999761581,
+   "descent_m": 92.79000002145767,
+   "duration_s": 2135.367919921875,
    "source": "garmin",
    "note": ""
   }
