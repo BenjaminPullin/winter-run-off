@@ -1,6 +1,6 @@
 {
  "runner": "Andrew",
- "fetched_at": "2026-12-19T12:30:51+00:00",
+ "fetched_at": "2026-12-19T17:39:24+00:00",
  "runs": [
   {
    "runner": "Andrew",
@@ -47,6 +47,18 @@
    "ascent_m": 215.0,
    "descent_m": 212.0,
    "duration_s": 4013.304931640625,
+   "source": "garmin",
+   "note": ""
+  },
+  {
+   "runner": "Andrew",
+   "activity_id": "25445189418",
+   "start_local": "2026-12-19T14:54:52",
+   "type_key": "running",
+   "distance_km": 11.0808701171875,
+   "ascent_m": 211.0,
+   "descent_m": 213.0,
+   "duration_s": 3589.623046875,
    "source": "garmin",
    "note": ""
   }
