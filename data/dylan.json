@@ -1,6 +1,6 @@
 {
  "runner": "Dylan",
- "fetched_at": "2026-12-29T11:03:10+00:00",
+ "fetched_at": "2026-12-29T18:52:07+00:00",
  "runs": [
   {
    "runner": "Dylan",
@@ -95,6 +95,18 @@
    "ascent_m": 109.58999997377396,
    "descent_m": 105.95999997854233,
    "duration_s": 5790.296875,
+   "source": "garmin",
+   "note": ""
+  },
+  {
+   "runner": "Dylan",
+   "activity_id": "25547014494",
+   "start_local": "2026-12-29T15:58:43",
+   "type_key": "running",
+   "distance_km": 16.7003203125,
+   "ascent_m": 119.58999997377396,
+   "descent_m": 94.75,
+   "duration_s": 5773.533203125,
    "source": "garmin",
    "note": ""
   }
