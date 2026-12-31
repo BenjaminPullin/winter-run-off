@@ -1,6 +1,6 @@
 {
  "runner": "Dylan",
- "fetched_at": "2026-12-31T02:45:31+00:00",
+ "fetched_at": "2026-12-31T18:49:00+00:00",
  "runs": [
   {
    "runner": "Dylan",
@@ -121,9 +121,21 @@
    "duration_s": 6268.798828125,
    "source": "garmin",
    "note": ""
+  },
+  {
+   "runner": "Dylan",
+   "activity_id": "25566504592",
+   "start_local": "2026-12-31T11:06:54",
+   "type_key": "running",
+   "distance_km": 16.707849609375,
+   "ascent_m": 142.7699999809265,
+   "descent_m": 126.56999999284744,
+   "duration_s": 5965.59912109375,
+   "source": "garmin",
+   "note": ""
   }
  ],
  "skipped": 0,
- "last_error": "Garmin returned HTTP 504",
- "error_since": "2026-12-31T11:01:36+00:00"
+ "last_error": null,
+ "error_since": null
 }
